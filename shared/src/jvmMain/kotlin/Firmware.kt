@@ -187,7 +187,68 @@ object Firmware {
         amend("system/etc/init/resource_schedule_service.cfg") { bare(String(it)).toByteArray() }
         // the numbers of the driver hosts: in the firmware's file, which one of ours covers; a container without its original has them in the list made then
         if (kind == "pc") { val theirs = File(aside, "chip_prod/etc/init/hdf_devhost.cfg").let { if (it.isFile) it.readText() else before }; val f = way(hosts); if (theirs != null && f != null && f.isFile) { val b = hosts(theirs, f.readText()).toByteArray(); put(f, false) { it.write(b) } } }
+        // Phone firmware can split the HDF host declarations into imported files, and adjust() moves chip_prod/etc/init to init.hw.
+        if (kind == "phone") syncPhoneHosts(root, edited, aside, skipIfUserEdited = false)
+        syncVulkanIcd(root, aside)
         save(now)
+    }
+
+    /** Ensures vendor/etc/vulkan/icd.d JSONs point to Droidmony's vulkan.msh.so regardless of firmware ICD filename (e.g. v200, v300, v500). */
+    fun syncVulkanIcd(root: File, aside: File? = null) {
+        val dir = File(root, "vendor/etc/vulkan/icd.d")
+        if (!dir.isDirectory || java.nio.file.Files.isSymbolicLink(dir.toPath()) ||
+            java.nio.file.Files.isSymbolicLink(File(root, "vendor/etc").toPath())) return
+        val jsons = dir.listFiles()?.filter { it.isFile && it.name.endsWith(".json") } ?: return
+        if (jsons.isEmpty()) return
+        val wantLib = "/vendor/lib64/passthrough/vulkan.msh.so"
+        val icdJson = """{"file_format_version":"1.0","ICD":{"library_path":"$wantLib","api_version":"1.3.231"}}""" + "\n"
+        val fallbackNames = setOf("vulkan_driver_v200.json", "vulkan_driver_v210.json")
+        val hasCustomIcd = jsons.any { it.name !in fallbackNames }
+        for (f in jsons) {
+            if (hasCustomIcd && f.name in fallbackNames) {
+                val origFallback = aside?.let { File(it, "vendor/etc/vulkan/icd.d/${f.name}") }
+                if (origFallback == null || !origFallback.exists()) {
+                    f.delete()
+                    continue
+                }
+            }
+            val text = try { f.readText() } catch (_: IOException) { "" }
+            if (wantLib in text) continue
+            if (aside != null) {
+                val backup = File(aside, "vendor/etc/vulkan/icd.d/${f.name}")
+                if (!backup.exists()) {
+                    backup.parentFile?.mkdirs()
+                    put(backup, false) { it.write(text.toByteArray()) }
+                }
+            }
+            put(f, false) { it.write(icdJson.toByteArray()) }
+        }
+    }
+
+    /** Matches Droidmony's phone HDF host IDs in vendor/etc/init.msh.cfg to the firmware's chip_prod/etc/init(.hw)/hdf_devhost.cfg. */
+    fun syncPhoneHosts(root: File, edited: File? = null, aside: File? = null, skipIfUserEdited: Boolean = false) {
+        val hosts = "vendor/etc/init.msh.cfg"
+        val editedFile = edited?.let { File(it, hosts) }?.takeIf { it.isFile }
+        if (editedFile != null && skipIfUserEdited) return
+        if (java.nio.file.Files.isSymbolicLink(File(root, "vendor/etc").toPath())) return
+        val target = editedFile ?: File(root, hosts)
+        if (!target.isFile) return
+        val config = listOfNotNull(
+            File(root, "chip_prod/etc/init.hw/hdf_devhost.cfg"),
+            File(root, "chip_prod/etc/init/hdf_devhost.cfg"),
+            aside?.let { File(it, "chip_prod/etc/init/hdf_devhost.cfg") },
+        ).firstOrNull { it.isFile } ?: return
+        val input = config.readText()
+        val sources = mutableListOf(input)
+        for (path in HostIds.imports(input)) {
+            val rel = path.removePrefix("/")
+            val candidate = listOf(rel, rel.replaceFirst("chip_prod/etc/init/", "chip_prod/etc/init.hw/"))
+                .map { File(root, it) }.firstOrNull { it.isFile }
+            if (candidate != null) sources.add(candidate.readText())
+        }
+        val beforePhone = target.readText()
+        val afterPhone = HostIds.rewrite(beforePhone, sources)
+        if (afterPhone != beforePhone) put(target, false) { it.write(afterPhone.toByteArray()) }
     }
 
     /** The sums of what Droidmony has laid into a container or changed in it, by path. Where the user has a version of their own, Droidmony's is meant (`edited`); what belongs to another container is left out. */
@@ -234,7 +295,7 @@ object Firmware {
 
     /** The driver hosts have other numbers in every firmware. */
     @Suppress("UNCHECKED_CAST") fun hosts(theirs: String, ours: String): String { val fw = ((Json.parse(theirs) as Map<String, Any?>)["services"] as List<Map<String, Any?>>).associateBy { it["name"] as String }; val d = LinkedHashMap(Json.parse(ours) as Map<String, Any?>)
-        d["services"] = (d["services"] as List<Map<String, Any?>>).mapNotNull { s -> val f = fw[s["name"]]; if (s["name"] == "vibrator_host" && f == null) null else if (f != null && (s["path"] as List<String>)[0].endsWith("/hdf_devhost")) LinkedHashMap(s).also { it["path"] = f["path"] } else s } + listOfNotNull(fw["usb_host"]); return Json.write(d) }
+        d["services"] = (d["services"] as List<Map<String, Any?>>).mapNotNull { s -> val f = fw[s["name"]]; if ((s["name"] == "vibrator_host" || s["name"] == "location_host") && f == null) null else if (f != null && (s["path"] as List<String>)[0].endsWith("/hdf_devhost")) LinkedHashMap(s).also { it["path"] = f["path"] } else s } + listOfNotNull(fw["usb_host"]); return Json.write(d) }
 
     /** The computer's keyboard app is told that it runs on a tablet, so that it shows a keyboard on the screen. false: the app has another form than the one known here, and stays as it is. */
     fun keyboard(hap: File): Boolean { RandomAccessFile(hap, "rw").use { f -> val n = f.length(); val tl = minOf(n, 66000L).toInt(); val tail = ByteArray(tl); f.seek(n - tl); f.readFully(tail); val t = le(tail); val e = (tl - 22 downTo 0).firstOrNull { t.getInt(it) == 0x06054b50 } ?: return false; val size = t.getInt(e + 12); val start = t.getInt(e + 16).toLong(); if (size !in 0..(1 shl 24) || start < 0) return false; f.seek(start); val cd = ByteArray(size); f.readFully(cd); val c = le(cd); var p = 0
