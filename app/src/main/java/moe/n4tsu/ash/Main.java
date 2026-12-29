@@ -302,6 +302,11 @@ public class Main extends Activity implements SurfaceHolder.Callback, View.OnTou
       if (android.os.Build.VERSION.SDK_INT >= 31 && c.getCutoutPath() != null) { android.graphics.RectF rf = new android.graphics.RectF(); c.getCutoutPath().computeBounds(rf, true); if (!rf.isEmpty()) k = new android.graphics.Rect(Math.round(rf.left), Math.round(rf.top), Math.round(rf.right), Math.round(rf.bottom)); }
       if (k == null && !c.getBoundingRectTop().isEmpty()) k = c.getBoundingRectTop();
       if (k == null) for (android.graphics.Rect r : c.getBoundingRects()) if (!r.isEmpty()) { k = r; break; }
+      if (k != null && k.top == 0 && k.width() < b.width() / 2) {
+        int holeH = k.height() > k.width() ? k.width() : Math.max(1, k.bottom - Math.max(1, k.bottom / 3));
+        int holeTop = k.height() > k.width() ? Math.max(1, (k.bottom - holeH) / 2) : Math.max(1, k.bottom / 3);
+        k = new android.graphics.Rect(k.left, holeTop, k.right, holeTop + holeH);
+      }
     }
     android.util.DisplayMetrics dm = getResources().getDisplayMetrics(); int ppi = Panel.Companion.physicalPpi(dm.xdpi, dm.ydpi, dm.densityDpi);
     String s = new String(java.nio.file.Files.readAllBytes(o.toPath())); s = s.replaceFirst("<dpi>\\d+</dpi>", "<dpi>" + (pc ? Panel.Companion.pcDpi(Math.min(width, height), ppi, conf.get("pc.size")) : Math.max(80, Math.min(640, Math.round(w * 160f / 360)))) + "</dpi>");
