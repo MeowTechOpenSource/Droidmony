@@ -109,6 +109,7 @@ object Firmware {
 
     /** The image files that make a HarmonyOS, by the name in the package. Machines with two sets of the recovery's system name the first one ..._a. */
     val wanted = listOf("system", "chip_prod", "sys_prod", "vendor", "cust", "preload", "updater_ramdisk", "updater_ramdisk_a")
+    val extraWanted = listOf("cust", "cust_a", "preload", "preload_a", "version", "version_a")
 
     /**
      * Goes through the package once from front to back and hands over each wanted image as a file, checked against the sum in the package; what is not needed is not even written.
@@ -122,8 +123,8 @@ object Firmware {
                 while (q < e) { val k = minOf(65536 - ((done + q) and 65535).toInt(), e - q); if (!empty(b, o + q, k)) { f!!.seek(done + q); f!!.write(b, o + q, k) }; q += k }
                 if (w.at + w.size > end) return; f!!.close(); f = null; if (sum.digest().joinToString("") { "%02x".format(it) } != w.sha) { file!!.delete(); throw IOException("${w.name}: damaged (its sum is wrong)") }; l.removeAt(0); take(w.name, file!!) } }
         try { s.open(p.at).use { i -> while (plan == null || plan!!.isNotEmpty()) { if (z.needsInput()) { val k = i.read(inb, 0, minOf(inb.size.toLong(), p.packed - used).toInt()); if (k <= 0) throw EOFException("the package is cut off"); used += k; z.setInput(inb, 0, k); progress(used) }
-            val n = z.inflate(out); if (n == 0) { if (z.finished()) throw EOFException("the package is cut off"); continue }
-            if (plan == null) { head.write(out, 0, n); if (head.size() < 65536) { pos += n; continue }; val h = head.toByteArray(); head = ByteArrayOutputStream(); val all = parts(h, p.size); plan = all.filter { it.name in want }.toMutableList(); if (requireBase && listOf("system", "vendor", "sys_prod", "chip_prod").any { x -> all.none { it.name == x } }) throw IOException("not a full package of HarmonyOS"); if (!requireBase && plan!!.isEmpty()) throw IOException("no ${want.joinToString("/")} image in package"); give(h, 0, h.size, 0) } else give(out, 0, n, pos)
+            val n = z.inflate(out); if (n == 0) { if (z.finished()) { if (plan == null && head.size() > 0) { val h = head.toByteArray(); head = ByteArrayOutputStream(); val all = parts(h, p.size); plan = all.filter { it.name in want }.toMutableList(); if (requireBase && listOf("system", "vendor", "sys_prod", "chip_prod").any { x -> all.none { it.name == x } }) throw IOException("not a full package of HarmonyOS"); if (plan!!.isEmpty()) return; give(h, 0, h.size, 0); continue }; throw EOFException("the package is cut off") }; continue }
+            if (plan == null) { head.write(out, 0, n); if (head.size() < 65536) { pos += n; continue }; val h = head.toByteArray(); head = ByteArrayOutputStream(); val all = parts(h, p.size); plan = all.filter { it.name in want }.toMutableList(); if (requireBase && listOf("system", "vendor", "sys_prod", "chip_prod").any { x -> all.none { it.name == x } }) throw IOException("not a full package of HarmonyOS"); if (plan!!.isEmpty()) return; give(h, 0, h.size, 0) } else give(out, 0, n, pos)
             pos += n } } } catch (e: java.util.zip.DataFormatException) { throw IOException("the package is damaged") } finally { z.end(); try { f?.close() } catch (e: IOException) { } }
     }
     private fun empty(b: ByteArray, o: Int, n: Int): Boolean { if (b[o].toInt() != 0 || b[o + n - 1].toInt() != 0 || b[o + n / 2].toInt() != 0) return false; for (i in o until o + n) if (b[i].toInt() != 0) return false; return true }
