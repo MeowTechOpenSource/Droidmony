@@ -220,7 +220,7 @@ public class Main extends Activity implements SurfaceHolder.Callback, View.OnTou
     android.graphics.Bitmap z = b; h.post(() -> { logo.setImageBitmap(z); logo.setVisibility(View.VISIBLE); }); }
   java.lang.Process run(File out, String... a) throws IOException { return run(out, java.util.Collections.emptyMap(), a); }
   java.lang.Process run(File out, java.util.Map<String, String> more, String... a) throws IOException { ProcessBuilder p = new ProcessBuilder(a); p.environment().clear(); p.environment().put("PATH", "/system/bin:/bin"); p.environment().putAll(more); p.redirectErrorStream(true); out.delete(); p.redirectOutput(ProcessBuilder.Redirect.appendTo(out)); return p.start(); }
-  void dirs() { for (String d : "log mnt/sandbox mnt/data updater eng_system eng_chipset module_update dev/unix/socket dev/memcg dev/cpuset dev/cpuctl dev/__parameters__ storage config cust data tmp sys".split(" ")) new File(root, d).mkdirs(); new File(base, "run").mkdirs(); }
+  void dirs() { for (String d : "log mnt/sandbox mnt/data updater eng_system eng_chipset module_update dev/unix/socket dev/memcg dev/cpuset dev/cpuctl dev/__parameters__ storage config cust preload data tmp sys".split(" ")) new File(root, d).mkdirs(); new File(base, "run").mkdirs(); }
   static void wipe(File f) { File[] l = f.listFiles(); if (l != null) for (File x : l) { if (!java.nio.file.Files.isSymbolicLink(x.toPath())) wipe(x); x.delete(); } }
   static FileDescriptor touch, keys; static int down;
   /** HarmonyOS reads the fingers from a pipe that it takes for the kernel's touch screen (runtime/dev.cc answers its questions about it). These files describe it as the kernel would. */
@@ -296,7 +296,13 @@ public class Main extends Activity implements SurfaceHolder.Callback, View.OnTou
   public void onBackPressed() { key(158); }  // older Androids; the newer ones ask the callback set in onCreate
   /** HarmonyOS' own description of the screen belongs to the phone the ROM was made for: size of things (a phone is 360 units wide) and the place of the camera hole come from this one. */
   void screen() throws IOException { File f = new File(root, "sys_prod/etc/window/resources/display_manager_config.xml"), o = new File(base, "display_manager_config.xml"); if (!f.exists()) return; if (!o.exists()) java.nio.file.Files.copy(f.toPath(), o.toPath());
-    android.graphics.Rect b = getWindowManager().getMaximumWindowMetrics().getBounds(), k = null; int w = Math.min(b.width(), b.height()); DisplayCutout c = getDisplay().getCutout(); if (!pc && c != null && b.width() < b.height() && !c.getBoundingRectTop().isEmpty()) k = c.getBoundingRectTop();
+    android.view.WindowMetrics wm = getWindowManager().getMaximumWindowMetrics(); android.graphics.Rect b = wm.getBounds(), k = null; int w = Math.min(b.width(), b.height());
+    DisplayCutout c = wm.getWindowInsets().getDisplayCutout(); if (c == null && getDisplay() != null) c = getDisplay().getCutout();
+    if (!pc && c != null && b.width() < b.height()) {
+      if (android.os.Build.VERSION.SDK_INT >= 31 && c.getCutoutPath() != null) { android.graphics.RectF rf = new android.graphics.RectF(); c.getCutoutPath().computeBounds(rf, true); if (!rf.isEmpty()) k = new android.graphics.Rect(Math.round(rf.left), Math.round(rf.top), Math.round(rf.right), Math.round(rf.bottom)); }
+      if (k == null && !c.getBoundingRectTop().isEmpty()) k = c.getBoundingRectTop();
+      if (k == null) for (android.graphics.Rect r : c.getBoundingRects()) if (!r.isEmpty()) { k = r; break; }
+    }
     android.util.DisplayMetrics dm = getResources().getDisplayMetrics(); int ppi = Panel.Companion.physicalPpi(dm.xdpi, dm.ydpi, dm.densityDpi);
     String s = new String(java.nio.file.Files.readAllBytes(o.toPath())); s = s.replaceFirst("<dpi>\\d+</dpi>", "<dpi>" + (pc ? Panel.Companion.pcDpi(Math.min(width, height), ppi, conf.get("pc.size")) : Math.max(80, Math.min(640, Math.round(w * 160f / 360)))) + "</dpi>");
     s = s.replaceFirst("<cutoutArea>[^<]*<", "<cutoutArea>" + (k == null ? "0 0 0 0" : k.left + " " + k.top + " " + k.width() + " " + k.height()) + "<"); s = s.replaceFirst("<defaultDisplayCutoutPath>[^<]*<", "<defaultDisplayCutoutPath>" + (k == null ? "" : "M" + k.left + " " + k.top + " L" + k.right + " " + k.top + " v " + k.height() + " h -" + k.width() + " Z") + "<"); java.nio.file.Files.write(f.toPath(), s.getBytes());
