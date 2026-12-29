@@ -10,7 +10,7 @@ import java.security.MessageDigest
 import java.util.zip.Inflater
 
 /** An update package as HUAWEI's server offers it. */
-class Offer(val id: String, val name: String, val version: String, val kind: String, val model: String, val url: String, val size: Long)
+class Offer(val id: String, val name: String, val version: String, val kind: String, val model: String, val url: String, val size: Long, val extras: List<String> = emptyList())
 
 /** Where a package comes from: a file, or a server. Both can be read from any place. */
 interface Source { val size: Long; fun open(at: Long): InputStream }
@@ -80,9 +80,11 @@ object Firmware {
     val offers = listOf(
         Offer("pura70-7.0.0.107", "Pura 70 Pro+", "7.0.0.107 SP8", "phone", "HBN-AL00;HBN-AL10;HBN-AL80", "$HOST/6e/v3/v8JuxUb2TBejup8P2vgrrQ/full/update_full_base.zip", 7050120690),
         Offer("matebook-7.0.0.105", "MateBook Pro", "7.0.0.105 SP10", "pc", "HAD-W24", "$HOST/b3/v3/1T3Rl5lJSrmu4ysms3HOZw/full/update_full_base.zip", 11960779168),
+        Offer("watch-niz-7.0.0.111", "HUAWEI WATCH (NIZ-AL00CN)", "7.0.0.111 SP12", "watch", "NIZ-AL00CN;NIZ-AL00PCN", "$HOST/46/v3/T_wWEw33TJCcQxYZaM96Eg/full/update_full_base.zip", 3080160386,
+            listOf("$HOST/d8/v3/37MmTRNzRmOMJJ8gOGJZwQ/full/update_full_cust_NIZ-AL00CN_all_cn.zip", "$HOST/b/v3/LyxeAvL6Txu30zJVBv8GjA/full/update_full_preload_NIZ-AL00CN_all_cn_R1.zip")),
     )
     /** Room it takes while it is made, and afterwards: measured with the two above (GB as Android counts). */
-    fun room(kind: String): Pair<Long, Long> = if (kind == "pc") 21_500_000_000 to 12_500_000_000 else 13_000_000_000 to 11_500_000_000
+    fun room(kind: String): Pair<Long, Long> = if (kind == "pc") 21_500_000_000 to 12_500_000_000 else if (kind == "watch") 8_000_000_000 to 5_000_000_000 /* estimate from the sizes of the images */ else 13_000_000_000 to 11_500_000_000
 
     private fun InputStream.full(n: Int): ByteArray { val b = ByteArray(n); var k = 0; while (k < n) { val r = read(b, k, n - k); if (r < 0) throw EOFException("the package is cut off"); k += r }; return b }
     private fun le(b: ByteArray) = ByteBuffer.wrap(b).order(ByteOrder.LITTLE_ENDIAN)
@@ -155,8 +157,8 @@ object Firmware {
      * so that a file a later version no longer brings gives its place back, and changes are always made to the firmware's own text. A file the user has changed stays as it is; the new one becomes its original (`edited`).
      * Folders that are links to another container's are left to that one.
      */
-    fun overlay(dir: File, kind: String, edited: File?, first: Boolean, ear: Upgrade.Ear = Upgrade.Ear { _, _, _ -> }, mine: () -> InputStream) {
-        val root = File(dir, "root"); val list = File(dir, "laid"); val aside = File(dir, "original"); val tops = listOf("root", kind); val was = if (list.isFile) list.readLines().filter { it.isNotEmpty() }.toSet() else emptySet(); val sure = first || list.isFile // else it is not known which files are the firmware's
+    fun overlay(dir: File, kindIn: String, edited: File?, first: Boolean, ear: Upgrade.Ear = Upgrade.Ear { _, _, _ -> }, mine: () -> InputStream) {
+        val kind = if (kindIn == "watch") "phone" else kindIn /* a watch runs on the phone's files */; val root = File(dir, "root"); val list = File(dir, "laid"); val aside = File(dir, "original"); val tops = listOf("root", kind); val was = if (list.isFile) list.readLines().filter { it.isNotEmpty() }.toSet() else emptySet(); val sure = first || list.isFile // else it is not known which files are the firmware's
         fun way(p: String): File? { val w = p.split('/'); var f = root; for (x in w.dropLast(1)) { f = File(f, x); if (java.nio.file.Files.isSymbolicLink(f.toPath())) return null }; val e = edited?.let { File(it, p) }; return if (e != null && e.isFile) e else below(root, p) }
         fun away(p: String, copy: Boolean) { val o = File(aside, p); val f = way(p) ?: return; if (there(o) || !there(f)) return; o.parentFile.mkdirs(); if (copy || !f.path.startsWith(root.path + "/")) put(o, f.canExecute()) { x -> f.inputStream().use { it.copyTo(x) } } else java.nio.file.Files.move(f.toPath(), o.toPath()) }
         fun save(l: Set<String>) { put(list, false) { o -> o.write(l.sorted().joinToString("") { "$it\n" }.toByteArray()) } }
@@ -307,10 +309,10 @@ object Firmware {
         f.seek(body + 8); f.write(b, 8, 4); f.seek(body + o); f.write(b, o, 3); f.seek(at + 14); f.write(k); f.seek(start + p + 16); f.write(k) }; return true }
 
     /** "pc" for the HarmonyOS of a computer, by its own words. */
-    fun kind(root: File): String { for (d in listOf("sys_prod/etc/param", "system/etc/param", "vendor/etc/param", "chip_prod/etc/param")) for (f in File(root, d).listFiles()?.filter { it.name.endsWith(".para") }?.sorted() ?: continue) for (l in f.readLines()) if (l.substringBefore('=').trim() == "const.product.devicetype") l.substringAfter('=').trim().trim('"').let { if (it == "2in1") return "pc"; if (it == "phone") return "phone" }; return "phone" }
+    fun kind(root: File): String { for (d in listOf("sys_prod/etc/param", "system/etc/param", "vendor/etc/param", "chip_prod/etc/param")) for (f in File(root, d).listFiles()?.filter { it.name.endsWith(".para") }?.sorted() ?: continue) for (l in f.readLines()) if (l.substringBefore('=').trim() == "const.product.devicetype") l.substringAfter('=').trim().trim('"').let { if (it == "2in1") return "pc"; if (it == "phone") return "phone"; if (it == "wearable" || it == "watch") return "watch" }; return "phone" }
 
     /** Everything after the images are laid out below dir/root, once: `mine` opens msh's archive (build.sh), which also has the numbers of the runtime. */
-    fun adjust(dir: File, kind: String, mine: () -> InputStream): List<String> { val said = ArrayList<String>(); val root = File(dir, "root")
+    fun adjust(dir: File, kindIn: String, mine: () -> InputStream): List<String> { val kind = if (kindIn == "watch") "phone" else kindIn; val said = ArrayList<String>(); val root = File(dir, "root")
         for ((n, t) in listOf("bin" to "system/bin", "lib" to "system/lib", "etc" to "system/etc", "usr" to "system/usr", "init" to "system/bin/init", "chipset" to "vendor")) link(File(root, n), t)
         // the drivers' services of the real machine stay aside; init reads msh's own list
         for (d in listOf("vendor/etc/init") + if (kind == "pc") emptyList() else listOf("chip_prod/etc/init")) { val f = File(root, d); val to = File(root, "$d.hw"); if (f.isDirectory && !to.exists() && !f.renameTo(to)) throw IOException(d); if (d.startsWith("vendor")) f.mkdirs() }
