@@ -20,6 +20,24 @@ class Tests {
         g.android(100 / 255f, 200000); assertEquals(-1f, g.harmony(panel(200), 200100)); assertEquals(.1f, g.harmony(Glow.FULL / 10, 210000), .001f) // a system that does not follow: its slider still works
     }
 
+    /** HarmonyOS' side as in the firmware of the MateBook Pro: libmmi_mouse_event_normalizer.z.so has these sizes and factors. */
+    private fun gain(w: Int, h: Int, dots: Int, standard: Double): Double {
+        val mm = kotlin.math.hypot((w * 254 / (dots * 10)).toDouble(), (h * 254 / (dots * 10)).toDouble()); val inches = (mm / 25.4).toInt()
+        val factor = if (inches < 8) .7f else if (inches < 18) 1f else if (inches < 27) 1.2f else if (inches < 55) 1.6f else 2.4f
+        return kotlin.math.hypot(w.toDouble(), h.toDouble()) * 25.4 / mm / standard * factor
+    }
+    @Test fun mouse() {
+        val screens = listOf(Triple(1080, 2340, 450), Triple(1440, 3200, 560), Triple(2560, 1600, 320), Triple(1920, 1080, 160), Triple(2560, 1440, 160), Triple(3840, 2160, 320), Triple(3840, 2160, 120))
+        for ((w, h, dots) in screens) {
+            val g = gain(w, h, dots, Mouse.standard(w, h, dots)); assertEquals(1.0, g, .0001, "$w x $h, $dots")
+            // back and forth over the whole screen: HarmonyOS' pointer stays with Android's, also when it began elsewhere, from the first edge on
+            var at = 0; var its = w / 3.0; val random = Random(7)
+            for (i in 0..5000) { val to = if (i % 50 == 0) (if (i % 100 == 0) w - 1 else 0) else random.nextInt(w); its = (its + Mouse.step(at, to, w - 1) * g).coerceIn(0.0, w - 1.0); at = to; assertTrue(abs(its - at) < 1, "$w wide: $its for $at") }
+        }
+        assertEquals(1.42, gain(1920, 1080, 160, 160 * .704), .01) // what it was on a monitor
+        assertEquals(0, Mouse.step(0, 0, 1919)); assertEquals(0, Mouse.step(1919, 1919, 1919)); assertEquals(-5, Mouse.step(10, 5, 1919))
+    }
+
     @Test fun panel() {
         val corners = listOf(0 to 0, 1199 to 0, 1199 to 2669, 0 to 2669)
         for (r in 0..3) {
@@ -33,6 +51,14 @@ class Tests {
         assertEquals(999, p.x(300f, 200f)); assertEquals(600, p.y(300f, 200f))
         assertEquals(0, p.x(0f, 810f)); assertEquals(2669, p.y(1400f, 100f))
         assertEquals(listOf(-1, 0, 0, -1, 3, 3, 2, 1, 0), listOf(-1, 0, 30, 45, 60, 90, 180, 270, 359).map(Panel::posture))
+        // Phone keeps 600 dp base; 13.2" tablet (3392x2400 @ 315 ppi) adapts to physical ~1220 dp (~315 dpi instead of 640)
+        assertEquals(422, Panel.physicalPpi(422f, 422f, 420)); assertEquals(420, Panel.physicalPpi(0f, 420f, 420))
+        assertEquals(600, Panel.pcBaseSize(1080, 422)); assertEquals(listOf("480", "auto", "720", "840"), Panel.pcSizes(1080, 422)); assertEquals(288, Panel.pcDpi(1080, 422, "auto"))
+        assertEquals(315, Panel.physicalPpi(315.85f, 314.44f, 420))
+        assertEquals(1220, Panel.pcBaseSize(2400, 315)); assertEquals(listOf("980", "auto", "1460", "1700"), Panel.pcSizes(2400, 315))
+        assertEquals(315, Panel.pcDpi(2400, 315, "auto")); assertEquals(263, Panel.pcDpi(2400, 315, "1460")); assertEquals(457, Panel.pcDpi(2400, 315, "840"))
+        assertEquals(listOf("auto", "auto", "720", "500"), listOf("600", "auto", "720", "500").map { Panel.pcChoice(1080, 422, it) })
+        assertEquals(listOf("600", "auto", "980"), listOf("600", "auto", "980").map { Panel.pcChoice(2400, 315, it) }) // 600 is a size of its own there
     }
 
     @Test fun settingsKeepWhatTheyDoNotKnow() { val s = Settings("a=1\nstart.auto=1\n#x=2\nb = c=d \n"); assertEquals("c=d", s["b"]); assertTrue(s.on(Settings.AUTOSTART)); s[Settings.AUTOSTART] = "0"; assertEquals("a=1\nb=c=d\n", s.toString()); s["a"] = "x\ny"; assertEquals("xy", s["a"]) }

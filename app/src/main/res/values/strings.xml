@@ -533,6 +533,8 @@
     <string name="as_the_model">As the model</string>
     <string name="bright_parts_of_photos_and">Bright parts of photos and films shine (on trial)</string>
     <string name="keep_the_screen_on">Keep the screen on</string>
+    <string name="pip_short">PiP</string>
+    <string name="picture_in_picture">Picture-in-picture</string>
     <string name="devices">Devices</string>
     <string name="camera">Camera</string>
     <string name="colours">Colours</string>
@@ -620,6 +622,7 @@
     <string name="license_openharmony_drivers_interface">How HarmonyOS calls its drivers, with the headers of the audio driver</string>
     <string name="license_openharmony_hdf_core">The frame of the drivers and the tool that writes their calls</string>
     <string name="license_openharmony_c_utils_hilog">Headers</string>
+    <string name="license_openharmony_multimodalinput">The settings for how fast the pointer moves. Changed for Droidmony</string>
     <string name="license_bounds_checking_function">Headers</string>
     <string name="license_llvm_libc_compiler_rt">The C++ library and what the compiler adds</string>
     <string name="license_libstdc">The C++ library Mesa is built with</string>
